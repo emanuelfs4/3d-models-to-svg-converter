@@ -3,19 +3,24 @@ import {
   Camera,
   Cuboid,
   Layers,
+  Move,
+  Orbit,
   PenTool,
   RotateCcw,
   RotateCw,
+  Scaling,
   Sliders,
 } from 'lucide-react';
 import {
   CameraPreset,
+  DEFAULT_MODEL_TRANSFORM,
   HlrQuality,
   ModelInfo,
-  ModelRotation,
+  ModelTransform,
   SvgExportMode,
   SvgExportOptions,
   SvgResolutionPreset,
+  TransformGizmoMode,
   ViewportDisplayStyle,
 } from '../types/svg';
 import { SAMPLE_MODELS } from '../engine/sampleModels';
@@ -27,8 +32,10 @@ interface ControlPanelProps {
   activeSampleId: string | null;
   onSelectSample: (sampleId: string) => void;
   onCameraPreset: (preset: CameraPreset) => void;
-  modelRotation: ModelRotation;
-  onChangeRotation: (rot: ModelRotation) => void;
+  modelTransform: ModelTransform;
+  onChangeTransform: (next: ModelTransform) => void;
+  gizmoMode: TransformGizmoMode;
+  onChangeGizmoMode: (mode: TransformGizmoMode) => void;
   displayStyle: ViewportDisplayStyle;
   onChangeDisplayStyle: (style: ViewportDisplayStyle) => void;
 }
@@ -70,6 +77,148 @@ const CAMERA_PRESETS: Array<{ id: CameraPreset; label: string }> = [
   { id: 'bottom', label: 'Bottom' },
 ];
 
+/**
+ * Live interactive inline SVG swatch showing exact stroke weights, colors,
+ * silhouette multiplier, and dashed hidden-line appearance in real time.
+ */
+const LineStyleSwatch: React.FC<{ options: SvgExportOptions }> = ({ options }) => {
+  const usesHlr = options.mode === 'hidden-line' || options.mode === 'shaded-lines';
+  const silWidth = Number(
+    (options.strokeWidth * (usesHlr ? options.silhouetteMultiplier : 1)).toFixed(2)
+  );
+  const hiddenWidth = Math.max(0.4, Number((options.strokeWidth * 0.72).toFixed(2)));
+  const showDashed = options.mode === 'hidden-line' && options.showHiddenLines;
+  const showShadedFill = options.mode === 'shaded-lines';
+
+  return (
+    <div
+      className={`line-style-swatch ${
+        options.transparentBackground ? 'checkerboard' : ''
+      }`}
+      style={{
+        backgroundColor: options.transparentBackground
+          ? undefined
+          : options.backgroundColor,
+      }}
+      title="Live visual guide of current stroke width, silhouette weight, color, and hidden-line style"
+    >
+      <svg viewBox="0 0 260 76" width="100%" height="76">
+        {/* Mini isometric cube preview on the left */}
+        <g transform="translate(14, 6)">
+          {showShadedFill && (
+            <>
+              <polygon points="32,6 60,20 32,34 4,20" fill="#93c5fd" />
+              <polygon points="4,20 32,34 32,62 4,48" fill="#60a5fa" />
+              <polygon points="60,20 32,34 32,62 60,48" fill="#3b82f6" />
+            </>
+          )}
+          {/* Hidden back edges */}
+          {(showDashed || options.mode === 'wireframe') && (
+            <g
+              fill="none"
+              stroke={
+                options.mode === 'wireframe'
+                  ? options.strokeColor
+                  : options.hiddenLineColor
+              }
+              strokeWidth={
+                options.mode === 'wireframe' ? options.strokeWidth : hiddenWidth
+              }
+              strokeDasharray={
+                options.mode === 'wireframe' ? undefined : options.hiddenLineDash
+              }
+              strokeLinecap="round"
+            >
+              <line x1="32" y1="6" x2="32" y2="34" opacity={options.mode === 'wireframe' ? 0.6 : 1} />
+              <line x1="4" y1="48" x2="32" y2="34" opacity={options.mode === 'wireframe' ? 0.6 : 1} />
+              <line x1="60" y1="48" x2="32" y2="34" opacity={options.mode === 'wireframe' ? 0.6 : 1} />
+            </g>
+          )}
+          {/* Interior front creases */}
+          <g
+            fill="none"
+            stroke={options.strokeColor}
+            strokeWidth={options.strokeWidth}
+            strokeLinecap="round"
+          >
+            <line x1="4" y1="20" x2="32" y2="34" />
+            <line x1="60" y1="20" x2="32" y2="34" />
+            <line x1="32" y1="34" x2="32" y2="62" />
+          </g>
+          {/* Outer hexagon silhouette */}
+          <polygon
+            points="32,6 60,20 60,48 32,62 4,48 4,20"
+            fill="none"
+            stroke={options.strokeColor}
+            strokeWidth={silWidth}
+            strokeLinejoin="round"
+          />
+        </g>
+
+        {/* Line weight legend on the right */}
+        <g transform="translate(94, 14)" fontFamily="JetBrains Mono, monospace" fontSize="9.5">
+          {/* Silhouette sample */}
+          <line
+            x1="0"
+            y1="8"
+            x2="58"
+            y2="8"
+            stroke={options.strokeColor}
+            strokeWidth={silWidth}
+            strokeLinecap="round"
+          />
+          <text
+            x="66"
+            y="11"
+            fill={options.transparentBackground ? '#cbd5e1' : '#475569'}
+          >
+            {usesHlr ? `Outline ${silWidth}px` : `Edges ${options.strokeWidth}px`}
+          </text>
+
+          {/* Crease sample */}
+          <line
+            x1="0"
+            y1="26"
+            x2="58"
+            y2="26"
+            stroke={options.strokeColor}
+            strokeWidth={options.strokeWidth}
+            strokeLinecap="round"
+          />
+          <text
+            x="66"
+            y="29"
+            fill={options.transparentBackground ? '#cbd5e1' : '#475569'}
+          >
+            Crease {options.strokeWidth.toFixed(2)}px
+          </text>
+
+          {/* Hidden dashed sample */}
+          <line
+            x1="0"
+            y1="44"
+            x2="58"
+            y2="44"
+            stroke={options.hiddenLineColor}
+            strokeWidth={hiddenWidth}
+            strokeDasharray={options.hiddenLineDash}
+            strokeLinecap="round"
+            opacity={showDashed ? 1 : 0.25}
+          />
+          <text
+            x="66"
+            y="47"
+            fill={options.transparentBackground ? '#94a3b8' : '#64748b'}
+            opacity={showDashed ? 1 : 0.45}
+          >
+            {showDashed ? `Hidden ${hiddenWidth}px` : 'Hidden off'}
+          </text>
+        </g>
+      </svg>
+    </div>
+  );
+};
+
 export const ControlPanel: React.FC<ControlPanelProps> = ({
   options,
   onChangeOptions,
@@ -77,19 +226,34 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   activeSampleId,
   onSelectSample,
   onCameraPreset,
-  modelRotation,
-  onChangeRotation,
+  modelTransform,
+  onChangeTransform,
+  gizmoMode,
+  onChangeGizmoMode,
   displayStyle,
   onChangeDisplayStyle,
 }) => {
   const usesLines = options.mode !== 'flat-shaded';
   const usesHlr = options.mode === 'hidden-line' || options.mode === 'shaded-lines';
 
-  const rotateAxis90 = (axis: keyof ModelRotation) => {
-    const next = { ...modelRotation };
-    next[axis] = (next[axis] + 90) % 360;
-    onChangeRotation(next);
+  const rotateAxis90 = (axis: 'x' | 'y' | 'z') => {
+    onChangeTransform({
+      ...modelTransform,
+      rotation: {
+        ...modelTransform.rotation,
+        [axis]: (modelTransform.rotation[axis] + 90) % 360,
+      },
+    });
   };
+
+  const isTransformModified =
+    modelTransform.scale !== 1 ||
+    modelTransform.position.x !== 0 ||
+    modelTransform.position.y !== 0 ||
+    modelTransform.position.z !== 0 ||
+    modelTransform.rotation.x !== 0 ||
+    modelTransform.rotation.y !== 0 ||
+    modelTransform.rotation.z !== 0;
 
   return (
     <aside className="sidebar">
@@ -119,13 +283,15 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
           </p>
         </section>
 
-        {/* Section 2: Vector Line Settings */}
+        {/* Section 2: Vector Line Settings + Live Visual Swatch */}
         {usesLines && (
           <section className="panel-section">
             <div className="section-header">
               <Sliders size={14} />
               <h2>Line & Edge Styling</h2>
             </div>
+
+            <LineStyleSwatch options={options} />
 
             {(usesHlr || options.wireframeCreasesOnly) && (
               <div className="control-row">
@@ -281,7 +447,130 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
           </section>
         )}
 
-        {/* Section 3: Output Canvas */}
+        {/* Section 3: Model Move, Resize & Rotate */}
+        <section className="panel-section">
+          <div className="section-header-row">
+            <div className="section-header">
+              <Move size={14} />
+              <h2>Move, Resize & Rotate</h2>
+            </div>
+            {isTransformModified && (
+              <button
+                type="button"
+                className="text-reset-btn"
+                onClick={() => onChangeTransform(DEFAULT_MODEL_TRANSFORM)}
+                title="Reset model position, scale, and rotation"
+              >
+                <RotateCcw size={11} />
+                Reset
+              </button>
+            )}
+          </div>
+
+          <div className="gizmo-pill-row">
+            {(
+              [
+                { id: 'orbit', label: 'Orbit', icon: Orbit },
+                { id: 'translate', label: 'Move', icon: Move },
+                { id: 'rotate', label: 'Rotate', icon: RotateCw },
+                { id: 'scale', label: 'Resize', icon: Scaling },
+              ] as const
+            ).map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                className={`gizmo-pill-btn ${gizmoMode === id ? 'active' : ''}`}
+                onClick={() => onChangeGizmoMode(id)}
+              >
+                <Icon size={12} />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="control-row">
+            <div className="control-label">
+              <span>Model Scale (Size)</span>
+              <span className="value-badge">
+                {Math.round(modelTransform.scale * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0.25}
+              max={2.5}
+              step={0.05}
+              value={modelTransform.scale}
+              onChange={(e) =>
+                onChangeTransform({
+                  ...modelTransform,
+                  scale: Number(e.target.value),
+                })
+              }
+            />
+          </div>
+
+          <div className="position-sliders">
+            {(['x', 'y', 'z'] as const).map((axis) => (
+              <div key={axis} className="pos-slider-row">
+                <span className={`axis-tag axis-${axis}`}>
+                  {axis.toUpperCase()}
+                </span>
+                <input
+                  type="range"
+                  min={-3}
+                  max={3}
+                  step={0.05}
+                  value={modelTransform.position[axis]}
+                  onChange={(e) =>
+                    onChangeTransform({
+                      ...modelTransform,
+                      position: {
+                        ...modelTransform.position,
+                        [axis]: Number(e.target.value),
+                      },
+                    })
+                  }
+                />
+                <span className="pos-num">
+                  {modelTransform.position[axis].toFixed(1)}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div className="control-row">
+            <div className="control-label">
+              <span>Rotate 90° Steps</span>
+            </div>
+            <div className="rotate-btn-row">
+              <button
+                type="button"
+                className="preset-btn"
+                onClick={() => rotateAxis90('x')}
+                title="Rotate +90° around X axis (handy for Z-up STL/OBJ models)"
+              >
+                <RotateCw size={12} /> X {modelTransform.rotation.x}°
+              </button>
+              <button
+                type="button"
+                className="preset-btn"
+                onClick={() => rotateAxis90('y')}
+              >
+                <RotateCw size={12} /> Y {modelTransform.rotation.y}°
+              </button>
+              <button
+                type="button"
+                className="preset-btn"
+                onClick={() => rotateAxis90('z')}
+              >
+                <RotateCw size={12} /> Z {modelTransform.rotation.z}°
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* Section 4: Output Canvas */}
         <section className="panel-section">
           <div className="section-header">
             <Layers size={14} />
@@ -290,7 +579,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
 
           <div className="control-row">
             <div className="control-label">
-              <span>Dimensions</span>
+              <span>Page / Dimensions</span>
             </div>
             <select
               className="select-input"
@@ -339,11 +628,11 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
           )}
         </section>
 
-        {/* Section 4: Camera & Model Orientation */}
+        {/* Section 5: Camera Views & Display */}
         <section className="panel-section">
           <div className="section-header">
             <Camera size={14} />
-            <h2>Camera & Orientation</h2>
+            <h2>Camera Views</h2>
           </div>
 
           <div className="preset-grid">
@@ -359,7 +648,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
             ))}
           </div>
 
-          <div className="control-row" style={{ marginTop: '10px' }}>
+          <div className="control-row" style={{ marginTop: '6px' }}>
             <div className="control-label">
               <span>Viewport Display</span>
             </div>
@@ -378,52 +667,9 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
               )}
             </div>
           </div>
-
-          <div className="control-row" style={{ marginTop: '10px' }}>
-            <div className="control-label">
-              <span>Rotate Model (90° steps)</span>
-              {(modelRotation.x !== 0 ||
-                modelRotation.y !== 0 ||
-                modelRotation.z !== 0) && (
-                <button
-                  type="button"
-                  className="text-reset-btn"
-                  onClick={() => onChangeRotation({ x: 0, y: 0, z: 0 })}
-                  title="Reset model rotation"
-                >
-                  <RotateCcw size={11} />
-                  Reset
-                </button>
-              )}
-            </div>
-            <div className="rotate-btn-row">
-              <button
-                type="button"
-                className="preset-btn"
-                onClick={() => rotateAxis90('x')}
-                title="Rotate +90° around X axis (handy for Z-up STL/OBJ models)"
-              >
-                <RotateCw size={12} /> X {modelRotation.x}°
-              </button>
-              <button
-                type="button"
-                className="preset-btn"
-                onClick={() => rotateAxis90('y')}
-              >
-                <RotateCw size={12} /> Y {modelRotation.y}°
-              </button>
-              <button
-                type="button"
-                className="preset-btn"
-                onClick={() => rotateAxis90('z')}
-              >
-                <RotateCw size={12} /> Z {modelRotation.z}°
-              </button>
-            </div>
-          </div>
         </section>
 
-        {/* Section 5: Sample Models & Model Info */}
+        {/* Section 6: Sample Models & Model Info */}
         <section className="panel-section">
           <div className="section-header">
             <Cuboid size={14} />
@@ -461,7 +707,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                 <strong>{modelInfo.vertexCount.toLocaleString()}</strong>
               </div>
               <div className="stat-item">
-                <span>Size</span>
+                <span>Original Size</span>
                 <strong>
                   {modelInfo.dimensions.x} × {modelInfo.dimensions.y} ×{' '}
                   {modelInfo.dimensions.z}

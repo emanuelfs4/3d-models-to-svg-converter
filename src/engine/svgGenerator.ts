@@ -14,6 +14,18 @@ export interface ResolvedSvgDimensions {
   height: number;
   attrWidth: string;
   attrHeight: string;
+  unit: 'px' | 'mm';
+  physicalWidth: number;
+  physicalHeight: number;
+}
+
+export interface ExportFrameRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  isCropped: boolean;
+  dims: ResolvedSvgDimensions;
 }
 
 export function resolveOutputDimensions(
@@ -26,34 +38,135 @@ export function resolveOutputDimensions(
 
   switch (preset) {
     case '1920x1080':
-      return { width: 1920, height: 1080, attrWidth: '1920', attrHeight: '1080' };
+      return {
+        width: 1920,
+        height: 1080,
+        attrWidth: '1920',
+        attrHeight: '1080',
+        unit: 'px',
+        physicalWidth: 1920,
+        physicalHeight: 1080,
+      };
     case '1080x1080':
-      return { width: 1080, height: 1080, attrWidth: '1080', attrHeight: '1080' };
+      return {
+        width: 1080,
+        height: 1080,
+        attrWidth: '1080',
+        attrHeight: '1080',
+        unit: 'px',
+        physicalWidth: 1080,
+        physicalHeight: 1080,
+      };
     case 'a4-landscape':
-      return { width: 1122.52, height: 793.7, attrWidth: '297mm', attrHeight: '210mm' };
+      return {
+        width: 1122.52,
+        height: 793.7,
+        attrWidth: '297mm',
+        attrHeight: '210mm',
+        unit: 'mm',
+        physicalWidth: 297,
+        physicalHeight: 210,
+      };
     case 'a4-portrait':
-      return { width: 793.7, height: 1122.52, attrWidth: '210mm', attrHeight: '297mm' };
+      return {
+        width: 793.7,
+        height: 1122.52,
+        attrWidth: '210mm',
+        attrHeight: '297mm',
+        unit: 'mm',
+        physicalWidth: 210,
+        physicalHeight: 297,
+      };
     case 'viewport':
     default:
-      return { width: safeW, height: safeH, attrWidth: String(safeW), attrHeight: String(safeH) };
+      return {
+        width: safeW,
+        height: safeH,
+        attrWidth: String(safeW),
+        attrHeight: String(safeH),
+        unit: 'px',
+        physicalWidth: safeW,
+        physicalHeight: safeH,
+      };
   }
 }
 
 /**
- * Clones the active camera and adjusts its projection aspect ratio to match the target
- * SVG dimensions without stretching the 3D scene.
+ * Computes the centered viewfinder rectangle inside the 3D viewport that matches
+ * the selected SVG output aspect ratio 1:1.
  */
-function createExportCamera(
+export function computeExportFrameRect(
+  viewportWidth: number,
+  viewportHeight: number,
+  preset: SvgResolutionPreset
+): ExportFrameRect {
+  const dims = resolveOutputDimensions(preset, viewportWidth, viewportHeight);
+  const vw = Math.max(1, viewportWidth);
+  const vh = Math.max(1, viewportHeight);
+
+  if (preset === 'viewport') {
+    return {
+      left: 0,
+      top: 0,
+      width: vw,
+      height: vh,
+      isCropped: false,
+      dims,
+    };
+  }
+
+  const targetAspect = dims.width / dims.height;
+  const viewAspect = vw / vh;
+
+  let frameW: number;
+  let frameH: number;
+  if (targetAspect <= viewAspect) {
+    frameH = vh;
+    frameW = vh * targetAspect;
+  } else {
+    frameW = vw;
+    frameH = vw / targetAspect;
+  }
+
+  return {
+    left: (vw - frameW) / 2,
+    top: (vh - frameH) / 2,
+    width: frameW,
+    height: frameH,
+    isCropped: Math.abs(frameW - vw) > 2 || Math.abs(frameH - vh) > 2,
+    dims,
+  };
+}
+
+/**
+ * Clones the active camera and adjusts its projection to match the exact viewfinder
+ * rectangle inside the 3D viewport (so what appears inside the crop frame exports 1:1).
+ */
+export function createExportCamera(
   sourceCamera: THREE.Camera,
   targetWidth: number,
-  targetHeight: number
+  targetHeight: number,
+  viewportWidth?: number,
+  viewportHeight?: number
 ): THREE.Camera {
   sourceCamera.updateMatrixWorld(true);
   const targetAspect = targetWidth / targetHeight;
+  const viewAspect =
+    viewportWidth && viewportHeight && viewportHeight > 0
+      ? viewportWidth / viewportHeight
+      : targetAspect;
+
+  // Vertical scale factor relative to full viewport height when letterboxed top/bottom
+  const verticalFraction = targetAspect > viewAspect ? viewAspect / targetAspect : 1;
 
   if (sourceCamera instanceof THREE.PerspectiveCamera) {
     const cam = sourceCamera.clone();
     cam.aspect = targetAspect;
+    if (verticalFraction < 0.999) {
+      const halfFovRad = THREE.MathUtils.degToRad(sourceCamera.fov / 2);
+      const croppedFovRad = 2 * Math.atan(Math.tan(halfFovRad) * verticalFraction);
+      cam.fov = THREE.MathUtils.radToDeg(croppedFovRad);
+    }
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld(true);
     return cam;
@@ -61,7 +174,7 @@ function createExportCamera(
 
   if (sourceCamera instanceof THREE.OrthographicCamera) {
     const cam = sourceCamera.clone();
-    const halfH = (cam.top - cam.bottom) / 2;
+    const halfH = ((cam.top - cam.bottom) / 2) * verticalFraction;
     const centerY = (cam.top + cam.bottom) / 2;
     const centerX = (cam.left + cam.right) / 2;
     const halfW = halfH * targetAspect;
@@ -99,7 +212,13 @@ export async function generateSvgFromView(
     viewportWidth,
     viewportHeight
   );
-  const exportCamera = createExportCamera(activeCamera, dims.width, dims.height);
+  const exportCamera = createExportCamera(
+    activeCamera,
+    dims.width,
+    dims.height,
+    viewportWidth,
+    viewportHeight
+  );
 
   onProgress?.({ stage: 'Preparing 3D geometry & BVH index', percent: 5 });
   await new Promise((resolve) => setTimeout(resolve, 0));

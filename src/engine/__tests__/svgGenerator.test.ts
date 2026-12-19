@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { bakeSceneForExport, extractEdges } from '../edgeExtractor';
 import { chainSegmentsToSvgPaths } from '../hlrEngine';
-import { generateSvgFromView } from '../svgGenerator';
+import {
+  computeExportFrameRect,
+  generateSvgFromView,
+} from '../svgGenerator';
 import { loadModelFromFiles, normalizeModelObject } from '../modelLoader';
 import { SAMPLE_MODELS } from '../sampleModels';
 import { DEFAULT_EXPORT_OPTIONS } from '../../types/svg';
@@ -197,5 +200,26 @@ describe('SVG Vector Export Engine', () => {
       expect(res.stats.byteSize).toBeGreaterThan(200);
       expect(res.svg).toContain('<g id="silhouettes"');
     }
+  });
+
+  it('computes exact centered viewfinder crop frames for square and A4 presets', () => {
+    const squareInWide = computeExportFrameRect(1200, 800, '1080x1080');
+    expect(squareInWide.isCropped).toBe(true);
+    expect(squareInWide.width).toBeCloseTo(800);
+    expect(squareInWide.height).toBeCloseTo(800);
+    expect(squareInWide.left).toBeCloseTo(200);
+    expect(squareInWide.top).toBeCloseTo(0);
+
+    const wideInTall = computeExportFrameRect(600, 800, '1920x1080');
+    expect(wideInTall.isCropped).toBe(true);
+    expect(wideInTall.width).toBeCloseTo(600);
+    expect(wideInTall.height).toBeCloseTo(337.5);
+    expect(wideInTall.left).toBeCloseTo(0);
+    expect(wideInTall.top).toBeCloseTo(231.25);
+
+    const a4 = computeExportFrameRect(1000, 700, 'a4-landscape');
+    expect(a4.dims.unit).toBe('mm');
+    expect(a4.dims.physicalWidth).toBe(297);
+    expect(a4.dims.physicalHeight).toBe(210);
   });
 });

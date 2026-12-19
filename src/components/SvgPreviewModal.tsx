@@ -8,12 +8,19 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { SvgExportResult } from '../types/svg';
+import {
+  ModelFootprint,
+  SvgExportResult,
+  SvgResolutionPreset,
+} from '../types/svg';
+import { resolveOutputDimensions } from '../engine/svgGenerator';
 
 interface SvgPreviewModalProps {
   result: SvgExportResult;
   fileName: string;
   transparentBackground: boolean;
+  resolutionPreset: SvgResolutionPreset;
+  footprint: ModelFootprint | null;
   onClose: () => void;
   onDownload: () => void;
 }
@@ -28,16 +35,33 @@ export const SvgPreviewModal: React.FC<SvgPreviewModalProps> = ({
   result,
   fileName,
   transparentBackground,
+  resolutionPreset,
+  footprint,
   onClose,
   onDownload,
 }) => {
   const [zoom, setZoom] = useState(1);
   const [copied, setCopied] = useState(false);
 
+  const dims = useMemo(
+    () => resolveOutputDimensions(resolutionPreset, result.width, result.height),
+    [resolutionPreset, result.width, result.height]
+  );
+
   const svgDataUrl = useMemo(() => {
     const encoded = encodeURIComponent(result.svg);
     return `data:image/svg+xml;charset=utf-8,${encoded}`;
   }, [result.svg]);
+
+  const topTicks = useMemo(
+    () => Array.from({ length: 5 }, (_, i) => Math.round((dims.physicalWidth / 4) * i)),
+    [dims.physicalWidth]
+  );
+
+  const leftTicks = useMemo(
+    () => Array.from({ length: 5 }, (_, i) => Math.round((dims.physicalHeight / 4) * i)),
+    [dims.physicalHeight]
+  );
 
   const handleCopy = async () => {
     try {
@@ -73,7 +97,9 @@ export const SvgPreviewModal: React.FC<SvgPreviewModalProps> = ({
             <div className="preview-zoom-controls">
               <button
                 type="button"
-                onClick={() => setZoom((z) => Math.max(0.25, Number((z - 0.25).toFixed(2))))}
+                onClick={() =>
+                  setZoom((z) => Math.max(0.25, Number((z - 0.25).toFixed(2))))
+                }
                 title="Zoom Out"
               >
                 <ZoomOut size={15} />
@@ -81,7 +107,9 @@ export const SvgPreviewModal: React.FC<SvgPreviewModalProps> = ({
               <span className="zoom-readout">{Math.round(zoom * 100)}%</span>
               <button
                 type="button"
-                onClick={() => setZoom((z) => Math.min(4, Number((z + 0.25).toFixed(2))))}
+                onClick={() =>
+                  setZoom((z) => Math.min(4, Number((z + 0.25).toFixed(2))))
+                }
                 title="Zoom In"
               >
                 <ZoomIn size={15} />
@@ -136,25 +164,55 @@ export const SvgPreviewModal: React.FC<SvgPreviewModalProps> = ({
               transformOrigin: 'center center',
             }}
           >
-            <img
-              src={svgDataUrl}
-              alt="Generated SVG Preview"
-              className="svg-preview-image"
-            />
+            <div className="modal-ruled-artboard">
+              <div className="live-ruler-top">
+                {topTicks.map((t, idx) => (
+                  <span key={idx} className="live-ruler-label">
+                    {t}
+                    {idx === topTicks.length - 1 ? ` ${dims.unit}` : ''}
+                  </span>
+                ))}
+              </div>
+              <div className="live-artboard-row">
+                <div className="live-ruler-left">
+                  {leftTicks.map((t, idx) => (
+                    <span key={idx} className="live-ruler-label">
+                      {t}
+                    </span>
+                  ))}
+                </div>
+                <img
+                  src={svgDataUrl}
+                  alt="Generated SVG Preview"
+                  className="svg-preview-image"
+                />
+              </div>
+            </div>
           </div>
         </div>
 
         <div className="modal-footer">
           <div className="preview-stats-bar">
             <span>
+              Page:{' '}
               <strong>
-                {Math.round(result.width)} × {Math.round(result.height)}
-              </strong>{' '}
-              viewBox
+                {dims.physicalWidth} × {dims.physicalHeight} {dims.unit}
+              </strong>
             </span>
+            {footprint && footprint.widthRatio > 0 && (
+              <span>
+                Model size:{' '}
+                <strong>
+                  {Math.round(footprint.modelSpanW)} ×{' '}
+                  {Math.round(footprint.modelSpanH)} {footprint.unit}
+                </strong>{' '}
+                ({Math.round(footprint.widthRatio * 100)}% ×{' '}
+                {Math.round(footprint.heightRatio * 100)}%)
+              </span>
+            )}
             {totalPaths > 0 && (
               <span>
-                <strong>{totalPaths.toLocaleString()}</strong> vector paths (
+                <strong>{totalPaths.toLocaleString()}</strong> paths (
                 {result.stats.silhouettePaths} silhouettes,{' '}
                 {result.stats.creasePaths} creases
                 {result.stats.hiddenPaths > 0
@@ -173,7 +231,7 @@ export const SvgPreviewModal: React.FC<SvgPreviewModalProps> = ({
               <strong>{formatBytes(result.stats.byteSize)}</strong>
             </span>
             <span>
-              Generated in <strong>{result.stats.durationMs} ms</strong>
+              <strong>{result.stats.durationMs} ms</strong>
             </span>
           </div>
         </div>

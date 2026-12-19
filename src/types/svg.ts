@@ -26,6 +26,30 @@ export type SvgResolutionPreset =
 
 export type ViewportDisplayStyle = 'shaded' | 'clay' | 'wireframe';
 
+export type TransformGizmoMode = 'orbit' | 'translate' | 'rotate' | 'scale';
+
+export interface ModelTransform {
+  position: { x: number; y: number; z: number };
+  rotation: { x: number; y: number; z: number };
+  scale: number;
+}
+
+export const DEFAULT_MODEL_TRANSFORM: ModelTransform = {
+  position: { x: 0, y: 0, z: 0 },
+  rotation: { x: 0, y: 0, z: 0 },
+  scale: 1,
+};
+
+export interface ModelFootprint {
+  widthRatio: number;
+  heightRatio: number;
+  outWidth: number;
+  outHeight: number;
+  unit: 'px' | 'mm';
+  modelSpanW: number;
+  modelSpanH: number;
+}
+
 export interface SvgExportOptions {
   mode: SvgExportMode;
   creaseAngle: number;

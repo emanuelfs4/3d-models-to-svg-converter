@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import {
   Box,
+  Columns2,
   Download,
   Eye,
   FolderOpen,
@@ -17,6 +18,8 @@ interface TopBarProps {
   modelInfo: ModelInfo | null;
   isExporting: boolean;
   exportProgress: ExportProgress | null;
+  showLiveSplit: boolean;
+  onToggleLiveSplit: () => void;
   onImportFiles: (files: FileList) => void;
   onPreviewSvg: () => void;
   onExportSvg: () => void;
@@ -26,6 +29,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   modelInfo,
   isExporting,
   exportProgress,
+  showLiveSplit,
+  onToggleLiveSplit,
   onImportFiles,
   onPreviewSvg,
   onExportSvg,
@@ -80,7 +85,18 @@ export const TopBar: React.FC<TopBarProps> = ({
           disabled={isExporting}
         >
           <FolderOpen size={16} />
-          <span>Import 3D Model</span>
+          <span>Import 3D</span>
+        </button>
+
+        <button
+          type="button"
+          className={`btn ${showLiveSplit ? 'btn-active-toggle' : 'btn-secondary'}`}
+          onClick={onToggleLiveSplit}
+          disabled={!modelInfo}
+          title="Show live side-by-side SVG output that updates automatically as you adjust settings or move the model"
+        >
+          <Columns2 size={16} />
+          <span>Live SVG</span>
         </button>
 
         <button
@@ -88,14 +104,14 @@ export const TopBar: React.FC<TopBarProps> = ({
           className="btn btn-secondary"
           onClick={onPreviewSvg}
           disabled={!modelInfo || isExporting}
-          title="Render and inspect the vector SVG before downloading"
+          title="Open fullscreen zoomable SVG preview"
         >
           {isExporting ? (
             <Loader2 size={16} className="spin" />
           ) : (
             <Eye size={16} />
           )}
-          <span>Preview SVG</span>
+          <span>Preview</span>
         </button>
 
         <button

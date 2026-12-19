@@ -5,11 +5,14 @@ import {
   CameraPreset,
   CameraProjection,
   DEFAULT_EXPORT_OPTIONS,
+  DEFAULT_MODEL_TRANSFORM,
   ExportProgress,
+  ModelFootprint,
   ModelInfo,
-  ModelRotation,
+  ModelTransform,
   SvgExportOptions,
   SvgExportResult,
+  TransformGizmoMode,
   ViewportDisplayStyle,
 } from './types/svg';
 import { loadModelFromFiles, normalizeModelObject } from './engine/modelLoader';
@@ -18,6 +21,7 @@ import { TopBar } from './components/TopBar';
 import { ControlPanel } from './components/ControlPanel';
 import { Viewport3D, Viewport3DHandle } from './components/Viewport3D';
 import { SvgPreviewModal } from './components/SvgPreviewModal';
+import { LiveSvgPane } from './components/LiveSvgPane';
 
 interface ToastNotice {
   type: 'success' | 'error';
@@ -55,15 +59,22 @@ export const App: React.FC = () => {
   const [modelObject, setModelObject] = useState<THREE.Group | null>(null);
   const [modelInfo, setModelInfo] = useState<ModelInfo | null>(null);
   const [activeSampleId, setActiveSampleId] = useState<string | null>('bracket');
-  const [modelRotation, setModelRotation] = useState<ModelRotation>({
-    x: 0,
-    y: 0,
-    z: 0,
-  });
+  const [modelTransform, setModelTransform] = useState<ModelTransform>(
+    DEFAULT_MODEL_TRANSFORM
+  );
+  const [gizmoMode, setGizmoMode] = useState<TransformGizmoMode>('orbit');
 
   const [projection, setProjection] = useState<CameraProjection>('perspective');
   const [displayStyle, setDisplayStyle] = useState<ViewportDisplayStyle>('shaded');
   const [showGrid, setShowGrid] = useState(true);
+  const [showFrameGuide, setShowFrameGuide] = useState(true);
+  const [showLiveCreaseOverlay, setShowLiveCreaseOverlay] = useState(true);
+  const [showLiveSplit, setShowLiveSplit] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1040 : true
+  );
+
+  const [viewportDims, setViewportDims] = useState({ width: 800, height: 600 });
+  const [footprint, setFootprint] = useState<ModelFootprint | null>(null);
 
   const [exportOptions, setExportOptions] = useState<SvgExportOptions>(
     DEFAULT_EXPORT_OPTIONS
@@ -71,6 +82,13 @@ export const App: React.FC = () => {
   const [isExporting, setIsExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
   const [previewResult, setPreviewResult] = useState<SvgExportResult | null>(null);
+
+  // Live split preview state
+  const [liveSvgResult, setLiveSvgResult] = useState<SvgExportResult | null>(null);
+  const [isUpdatingLive, setIsUpdatingLive] = useState(false);
+  const [viewRevision, setViewRevision] = useState(0);
+  const liveSeqRef = useRef(0);
+
   const [toast, setToast] = useState<ToastNotice | null>(null);
 
   const showToast = useCallback((type: 'success' | 'error', message: string) => {
@@ -82,6 +100,10 @@ export const App: React.FC = () => {
     const timer = setTimeout(() => setToast(null), 4200);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  const bumpViewRevision = useCallback(() => {
+    setViewRevision((r) => r + 1);
+  }, []);
 
   const loadSampleModel = useCallback((sampleId: string) => {
     const def = SAMPLE_MODELS.find((s) => s.id === sampleId);
@@ -96,10 +118,11 @@ export const App: React.FC = () => {
     });
     setModelInfo(normalized.info);
     setActiveSampleId(sampleId);
-    setModelRotation({ x: 0, y: 0, z: 0 });
+    setModelTransform(DEFAULT_MODEL_TRANSFORM);
+    setGizmoMode('orbit');
+    setViewRevision((r) => r + 1);
   }, []);
 
-  // Load initial sample model so user can immediately rotate & test SVG export
   useEffect(() => {
     loadSampleModel('bracket');
   }, [loadSampleModel]);
@@ -114,7 +137,9 @@ export const App: React.FC = () => {
         });
         setModelInfo(loaded.info);
         setActiveSampleId(null);
-        setModelRotation({ x: 0, y: 0, z: 0 });
+        setModelTransform(DEFAULT_MODEL_TRANSFORM);
+        setGizmoMode('orbit');
+        setViewRevision((r) => r + 1);
         showToast(
           'success',
           `Imported "${loaded.info.name}" (${loaded.info.triangleCount.toLocaleString()} triangles)`
@@ -132,6 +157,11 @@ export const App: React.FC = () => {
     setExportOptions((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  const handleChangeTransform = useCallback((next: ModelTransform) => {
+    setModelTransform(next);
+    setViewRevision((r) => r + 1);
+  }, []);
+
   const getExportFileName = useCallback(() => {
     const safeName = (modelInfo?.name || 'model')
       .toLowerCase()
@@ -139,6 +169,40 @@ export const App: React.FC = () => {
       .replace(/^-|-$/g, '');
     return `${safeName || 'model'}-${exportOptions.mode}.svg`;
   }, [modelInfo, exportOptions.mode]);
+
+  // Auto-update Live Split SVG Preview whenever styling options, camera view, or model transform change
+  useEffect(() => {
+    if (!showLiveSplit || !modelObject) return;
+
+    const seq = ++liveSeqRef.current;
+    setIsUpdatingLive(true);
+
+    const timer = window.setTimeout(async () => {
+      if (!viewportRef.current || seq !== liveSeqRef.current) return;
+      try {
+        // Use fast precision for ultra-snappy live preview on dense meshes (>12k tris),
+        // or user's chosen precision on typical meshes
+        const liveOpts: SvgExportOptions =
+          modelInfo && modelInfo.triangleCount > 12000 && exportOptions.quality === 'high'
+            ? { ...exportOptions, quality: 'fast' }
+            : exportOptions;
+
+        const res = await viewportRef.current.exportCurrentView(liveOpts);
+        if (seq === liveSeqRef.current) {
+          setLiveSvgResult(res);
+          setIsUpdatingLive(false);
+        }
+      } catch {
+        if (seq === liveSeqRef.current) {
+          setIsUpdatingLive(false);
+        }
+      }
+    }, 140);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [showLiveSplit, modelObject, modelInfo, exportOptions, viewRevision]);
 
   const runCapture = useCallback(
     async (downloadImmediately: boolean) => {
@@ -179,30 +243,75 @@ export const App: React.FC = () => {
     viewportRef.current?.setCameraPreset(preset);
   }, []);
 
+  const handleViewportSizeChange = useCallback((width: number, height: number) => {
+    setViewportDims({ width, height });
+    setViewRevision((r) => r + 1);
+  }, []);
+
   return (
     <div className="app-shell">
       <TopBar
         modelInfo={modelInfo}
         isExporting={isExporting}
         exportProgress={exportProgress}
+        showLiveSplit={showLiveSplit}
+        onToggleLiveSplit={() => setShowLiveSplit((s) => !s)}
         onImportFiles={handleImportFiles}
         onPreviewSvg={() => runCapture(false)}
         onExportSvg={() => runCapture(true)}
       />
 
       <main className="workspace-main">
-        <Viewport3D
-          ref={viewportRef}
-          modelObject={modelObject}
-          modelRotation={modelRotation}
-          projection={projection}
-          displayStyle={displayStyle}
-          showGrid={showGrid}
-          onToggleGrid={() => setShowGrid((g) => !g)}
-          onFilesDropped={handleImportFiles}
-          onProjectionChange={setProjection}
-          onCameraPreset={handleCameraPreset}
-        />
+        <div className={`canvas-stage-area ${showLiveSplit ? 'split-mode' : ''}`}>
+          <Viewport3D
+            ref={viewportRef}
+            modelObject={modelObject}
+            modelTransform={modelTransform}
+            onChangeModelTransform={handleChangeTransform}
+            gizmoMode={gizmoMode}
+            onChangeGizmoMode={setGizmoMode}
+            projection={projection}
+            displayStyle={displayStyle}
+            showGrid={showGrid}
+            onToggleGrid={() => setShowGrid((g) => !g)}
+            showFrameGuide={showFrameGuide}
+            onToggleFrameGuide={() => setShowFrameGuide((f) => !f)}
+            showLiveCreaseOverlay={showLiveCreaseOverlay}
+            onToggleLiveCreaseOverlay={() => setShowLiveCreaseOverlay((v) => !v)}
+            exportOptions={exportOptions}
+            footprint={footprint}
+            onFootprintChange={setFootprint}
+            onViewportSizeChange={handleViewportSizeChange}
+            onViewChanged={bumpViewRevision}
+            onFilesDropped={handleImportFiles}
+            onProjectionChange={setProjection}
+          />
+
+          {showLiveSplit && (
+            <LiveSvgPane
+              result={liveSvgResult}
+              isUpdating={isUpdatingLive}
+              options={exportOptions}
+              viewportWidth={viewportDims.width}
+              viewportHeight={viewportDims.height}
+              footprint={footprint}
+              onRefresh={bumpViewRevision}
+              onExpandModal={() => {
+                if (liveSvgResult) setPreviewResult(liveSvgResult);
+                else runCapture(false);
+              }}
+              onDownload={() => {
+                if (liveSvgResult) {
+                  triggerSvgDownload(liveSvgResult.svg, getExportFileName());
+                  showToast('success', `Downloaded ${getExportFileName()}`);
+                } else {
+                  runCapture(true);
+                }
+              }}
+              onClose={() => setShowLiveSplit(false)}
+            />
+          )}
+        </div>
 
         <ControlPanel
           options={exportOptions}
@@ -211,8 +320,10 @@ export const App: React.FC = () => {
           activeSampleId={activeSampleId}
           onSelectSample={loadSampleModel}
           onCameraPreset={handleCameraPreset}
-          modelRotation={modelRotation}
-          onChangeRotation={setModelRotation}
+          modelTransform={modelTransform}
+          onChangeTransform={handleChangeTransform}
+          gizmoMode={gizmoMode}
+          onChangeGizmoMode={setGizmoMode}
           displayStyle={displayStyle}
           onChangeDisplayStyle={setDisplayStyle}
         />
@@ -223,6 +334,8 @@ export const App: React.FC = () => {
           result={previewResult}
           fileName={getExportFileName()}
           transparentBackground={exportOptions.transparentBackground}
+          resolutionPreset={exportOptions.resolutionPreset}
+          footprint={footprint}
           onClose={() => setPreviewResult(null)}
           onDownload={() => {
             triggerSvgDownload(previewResult.svg, getExportFileName());

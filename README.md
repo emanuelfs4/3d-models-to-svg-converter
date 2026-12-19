@@ -7,7 +7,8 @@ An interactive web application for importing 3D models, orbiting and orienting t
 ## Features
 
 - **Multi-Format 3D Import** — Drag-and-drop or browse to import `.obj` (with optional `.mtl`), `.stl`, `.glb`, `.gltf`, `.fbx`, `.ply`, and `.3mf` files.
-- **Interactive 3D Viewport** — Smooth orbit, pan, zoom, seamless **Perspective / Orthographic** switching, quick view presets (Isometric, Front, Back, Left, Right, Top, Bottom), and 90° model rotation helpers (ideal for Z-up `.stl`/`.obj` models).
+- **Interactive 3D Viewport & ViewCube** — Smooth orbit, pan, zoom, an interactive 26-zone **3D ViewCube** (click any face, edge, or corner to snap smoothly, or drag to orbit), **Transform Gizmos** (`Move`, `Rotate`, `Resize/Scale` on-canvas or via sidebar sliders), seamless **Perspective / Orthographic** switching, and **Export Frame Rulers** showing real-time model dimensions on the page (`mm` or `px`).
+- **Real-Time Live SVG & Styling Preview** — Toggleable side-by-side **Live SVG** split pane that automatically updates whenever you adjust sliders or move the model, plus a real-time 3D **Crease Edge Overlay** and live **Line Style Swatch** in the sidebar.
 - **Four Vector SVG Export Modes**:
   - **Hidden-Line** — Extracts true silhouettes, sharp creases, and open boundaries, performs BVH-accelerated occlusion culling (`three-mesh-bvh`) with binary-search intersection refinement, and chains connected segments into clean SVG `<path>` elements. Optional dashed hidden lines for technical CAD drawings.
   - **Shaded + Lines** — Flat-shaded vector polygons layered underneath hidden-line-removed vector outlines.

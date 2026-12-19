@@ -1538,6 +1538,86 @@ input[type='range'] {
   gap: 8px;
 }
 
+.mm-dims-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.mm-dim-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 5px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  transition: border-color 0.15s ease;
+}
+
+.mm-dim-field:focus-within {
+  border-color: var(--accent);
+}
+
+.mm-dim-field .axis-tag {
+  width: 16px;
+  height: 16px;
+  font-size: 9px;
+  flex-shrink: 0;
+}
+
+.mm-dim-field input {
+  width: 100%;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: right;
+  outline: none;
+  -moz-appearance: textfield;
+}
+
+.mm-dim-field input::-webkit-outer-spin-button,
+.mm-dim-field input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.mm-unit {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.scale-axis-row {
+  display: grid;
+  grid-template-columns: 22px 1fr 76px;
+  align-items: center;
+  gap: 7px;
+}
+
+.scale-dual-readout {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.1;
+  font-family: var(--font-mono);
+}
+
+.scale-dual-readout strong {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.scale-dual-readout small {
+  font-size: 9.5px;
+  color: var(--text-muted);
+}
+
 .section-header-row {
   display: flex;
   align-items: center;

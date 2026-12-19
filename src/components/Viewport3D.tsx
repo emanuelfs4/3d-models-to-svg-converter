@@ -579,9 +579,24 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
       controls.screenSpacePanning = true;
       controls.minDistance = 0.25;
       controls.maxDistance = 80;
+      // Bambu Studio / CAD mouse layout: Left = Orbit, Middle & Right = Pan, Wheel = Zoom
+      controls.mouseButtons = {
+        LEFT: THREE.MOUSE.ROTATE,
+        MIDDLE: THREE.MOUSE.PAN,
+        RIGHT: THREE.MOUSE.PAN,
+      };
       controls.target.set(0, 1, 0);
       controls.update();
       controlsRef.current = controls;
+
+      // Prevent browser auto-scroll icon on middle mouse press/drag
+      const preventMiddleAutoScroll = (e: MouseEvent) => {
+        if (e.button === 1) {
+          e.preventDefault();
+        }
+      };
+      renderer.domElement.addEventListener('mousedown', preventMiddleAutoScroll);
+      renderer.domElement.addEventListener('auxclick', preventMiddleAutoScroll);
 
       // Interactive Move / Rotate / Scale gizmo attached to pivot when active
       const transformControls = new TransformControls(persp, renderer.domElement);
@@ -746,6 +761,8 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
       return () => {
         cancelAnimationFrame(animId);
         resizeObserver.disconnect();
+        renderer.domElement.removeEventListener('mousedown', preventMiddleAutoScroll);
+        renderer.domElement.removeEventListener('auxclick', preventMiddleAutoScroll);
         transformControls.dispose();
         controls.dispose();
         renderer.dispose();
@@ -1163,7 +1180,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
         <div className="viewport-hint">
           <span>
             {gizmoMode === 'orbit'
-              ? 'Drag: Orbit · Right-drag: Pan · Scroll: Zoom'
+              ? 'Left-drag: Orbit · Middle/Right-drag: Pan · Scroll: Zoom'
               : `Gizmo: ${gizmoMode.toUpperCase()} model (press Q to return to Orbit)`}
           </span>
         </div>

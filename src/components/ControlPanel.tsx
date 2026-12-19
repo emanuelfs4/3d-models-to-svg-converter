@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Camera,
   Cuboid,
@@ -84,6 +84,59 @@ const CAMERA_PRESETS: Array<{ id: CameraPreset; label: string }> = [
   { id: 'top', label: 'Top' },
   { id: 'bottom', label: 'Bottom' },
 ];
+
+const MmAxisInput: React.FC<{
+  axis: 'x' | 'y' | 'z';
+  valueMm: number;
+  onCommit: (mm: number) => void;
+}> = ({ axis, valueMm, onCommit }) => {
+  const formatted = Number(valueMm.toFixed(1)).toString();
+  const [draft, setDraft] = useState(formatted);
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(Number(valueMm.toFixed(1)).toString());
+    }
+  }, [valueMm, focused]);
+
+  const commitDraft = () => {
+    const parsed = parseFloat(draft);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      onCommit(parsed);
+    } else {
+      setDraft(Number(valueMm.toFixed(1)).toString());
+    }
+  };
+
+  return (
+    <label className="mm-dim-field" title={`Edit ${axis.toUpperCase()} size in millimeters`}>
+      <span className={`axis-tag axis-${axis}`}>{axis.toUpperCase()}</span>
+      <input
+        type="number"
+        step="0.5"
+        min="0.1"
+        value={draft}
+        onFocus={() => setFocused(true)}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          setFocused(false);
+          commitDraft();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            commitDraft();
+            (e.target as HTMLInputElement).blur();
+          } else if (e.key === 'Escape') {
+            setDraft(Number(valueMm.toFixed(1)).toString());
+            (e.target as HTMLInputElement).blur();
+          }
+        }}
+      />
+      <span className="mm-unit">mm</span>
+    </label>
+  );
+};
 
 /**
  * Live preview inside Line & Edge Styling showing the ACTUAL loaded 3D object's
@@ -262,6 +315,40 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
         [axis]: value,
       },
     });
+  };
+
+  const baseDims = modelInfo?.dimensions ?? { x: 100, y: 100, z: 100 };
+  const currentMm = {
+    x: baseDims.x * scale.x,
+    y: baseDims.y * scale.y,
+    z: baseDims.z * scale.z,
+  };
+
+  const handleAxisMmCommit = (axis: 'x' | 'y' | 'z', targetMm: number) => {
+    const base = baseDims[axis];
+    if (!Number.isFinite(targetMm) || targetMm <= 0 || base <= 1e-6) return;
+    const targetAxisScale = Math.max(0.05, Math.min(10, targetMm / base));
+
+    if (proportionalScale) {
+      const currentAxisScale = Math.max(scale[axis], 1e-4);
+      const ratio = targetAxisScale / currentAxisScale;
+      onChangeTransform({
+        ...modelTransform,
+        scale: {
+          x: Number(Math.max(0.05, Math.min(10, scale.x * ratio)).toFixed(3)),
+          y: Number(Math.max(0.05, Math.min(10, scale.y * ratio)).toFixed(3)),
+          z: Number(Math.max(0.05, Math.min(10, scale.z * ratio)).toFixed(3)),
+        },
+      });
+    } else {
+      onChangeTransform({
+        ...modelTransform,
+        scale: {
+          ...modelTransform.scale,
+          [axis]: Number(targetAxisScale.toFixed(3)),
+        },
+      });
+    }
   };
 
   const isTransformModified =
@@ -513,7 +600,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
             ))}
           </div>
 
-          {/* Resize controls: Proportional toggle + Unified or X/Y/Z per-axis sliders */}
+          {/* Resize controls: Proportional toggle + editable mm dimensions + Unified or Per-Axis sliders */}
           <label className="toggle-row">
             <span>Proportional Resize (Lock X/Y/Z)</span>
             <input
@@ -522,6 +609,18 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
               onChange={(e) => onChangeProportionalScale(e.target.checked)}
             />
           </label>
+
+          {/* Editable actual dimensions in mm (always visible — Bambu Studio style) */}
+          <div className="mm-dims-grid">
+            {(['x', 'y', 'z'] as const).map((axis) => (
+              <MmAxisInput
+                key={axis}
+                axis={axis}
+                valueMm={currentMm[axis]}
+                onCommit={(mm) => handleAxisMmCommit(axis, mm)}
+              />
+            ))}
+          </div>
 
           {proportionalScale ? (
             <div className="control-row">
@@ -562,7 +661,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
           ) : (
             <div className="control-row">
               <div className="control-label">
-                <span>Resize Per Side (X / Y / Z)</span>
+                <span>Scale Per Side (X / Y / Z)</span>
                 {!isUniformScale && (
                   <button
                     type="button"
@@ -581,7 +680,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
               </div>
               <div className="position-sliders">
                 {(['x', 'y', 'z'] as const).map((axis) => (
-                  <div key={axis} className="pos-slider-row">
+                  <div key={axis} className="scale-axis-row">
                     <span className={`axis-tag axis-${axis}`}>
                       {axis.toUpperCase()}
                     </span>
@@ -590,13 +689,14 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                       min={0.1}
                       max={3}
                       step={0.05}
-                      value={scale[axis]}
+                      value={Math.max(0.1, Math.min(3, scale[axis]))}
                       onChange={(e) =>
                         handleAxisScaleSlider(axis, Number(e.target.value))
                       }
                     />
-                    <span className="pos-num">
-                      {Math.round(scale[axis] * 100)}%
+                    <span className="scale-dual-readout">
+                      <strong>{currentMm[axis].toFixed(1)}mm</strong>
+                      <small>{Math.round(scale[axis] * 100)}%</small>
                     </span>
                   </div>
                 ))}
@@ -807,10 +907,10 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                 <strong>{modelInfo.vertexCount.toLocaleString()}</strong>
               </div>
               <div className="stat-item">
-                <span>Original Size</span>
+                <span>Size (mm)</span>
                 <strong>
-                  {modelInfo.dimensions.x} × {modelInfo.dimensions.y} ×{' '}
-                  {modelInfo.dimensions.z}
+                  {currentMm.x.toFixed(1)} × {currentMm.y.toFixed(1)} ×{' '}
+                  {currentMm.z.toFixed(1)}
                 </strong>
               </div>
             </div>

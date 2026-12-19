@@ -131,6 +131,8 @@ function buildMechanicalBracket(): THREE.Group {
     group.add(bolt);
   }
 
+  // Scale sample model into realistic millimeter dimensions (~100 mm class)
+  group.scale.setScalar(30);
   return group;
 }
 
@@ -204,6 +206,8 @@ function buildArchitecturalPavilion(): THREE.Group {
     group.add(louver);
   }
 
+  // Scale sample model into realistic millimeter dimensions (~120 mm architectural scale model)
+  group.scale.setScalar(35);
   return group;
 }
 
@@ -231,6 +235,8 @@ function buildSculpturalKnot(): THREE.Group {
   knot.position.set(0, 1.38, 0);
   group.add(knot);
 
+  // Scale sample model into realistic millimeter dimensions (~85 mm sculpture)
+  group.scale.setScalar(38);
   return group;
 }
 

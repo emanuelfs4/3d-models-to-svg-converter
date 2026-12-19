@@ -62,6 +62,7 @@ export const App: React.FC = () => {
   const [modelTransform, setModelTransform] = useState<ModelTransform>(
     DEFAULT_MODEL_TRANSFORM
   );
+  const [proportionalScale, setProportionalScale] = useState(true);
   const [gizmoMode, setGizmoMode] = useState<TransformGizmoMode>('orbit');
 
   const [projection, setProjection] = useState<CameraProjection>('perspective');
@@ -170,9 +171,10 @@ export const App: React.FC = () => {
     return `${safeName || 'model'}-${exportOptions.mode}.svg`;
   }, [modelInfo, exportOptions.mode]);
 
-  // Auto-update Live Split SVG Preview whenever styling options, camera view, or model transform change
+  // Always keep liveSvgResult up-to-date for both the Live SVG Split Pane and the
+  // Line & Edge Styling actual-object thumbnail preview!
   useEffect(() => {
-    if (!showLiveSplit || !modelObject) return;
+    if (!modelObject) return;
 
     const seq = ++liveSeqRef.current;
     setIsUpdatingLive(true);
@@ -180,12 +182,15 @@ export const App: React.FC = () => {
     const timer = window.setTimeout(async () => {
       if (!viewportRef.current || seq !== liveSeqRef.current) return;
       try {
-        // Use fast precision for ultra-snappy live preview on dense meshes (>12k tris),
-        // or user's chosen precision on typical meshes
-        const liveOpts: SvgExportOptions =
-          modelInfo && modelInfo.triangleCount > 12000 && exportOptions.quality === 'high'
-            ? { ...exportOptions, quality: 'fast' }
-            : exportOptions;
+        // Use fast precision when only updating the small sidebar thumbnail or on heavy meshes
+        const useFast =
+          !showLiveSplit ||
+          (modelInfo !== null &&
+            modelInfo.triangleCount > 12000 &&
+            exportOptions.quality === 'high');
+        const liveOpts: SvgExportOptions = useFast
+          ? { ...exportOptions, quality: 'fast' }
+          : exportOptions;
 
         const res = await viewportRef.current.exportCurrentView(liveOpts);
         if (seq === liveSeqRef.current) {
@@ -268,6 +273,7 @@ export const App: React.FC = () => {
             modelObject={modelObject}
             modelTransform={modelTransform}
             onChangeModelTransform={handleChangeTransform}
+            proportionalScale={proportionalScale}
             gizmoMode={gizmoMode}
             onChangeGizmoMode={setGizmoMode}
             projection={projection}
@@ -322,10 +328,18 @@ export const App: React.FC = () => {
           onCameraPreset={handleCameraPreset}
           modelTransform={modelTransform}
           onChangeTransform={handleChangeTransform}
+          proportionalScale={proportionalScale}
+          onChangeProportionalScale={setProportionalScale}
           gizmoMode={gizmoMode}
           onChangeGizmoMode={setGizmoMode}
           displayStyle={displayStyle}
           onChangeDisplayStyle={setDisplayStyle}
+          liveSvgResult={liveSvgResult}
+          isUpdatingLive={isUpdatingLive}
+          onOpenPreviewModal={() => {
+            if (liveSvgResult) setPreviewResult(liveSvgResult);
+            else runCapture(false);
+          }}
         />
       </main>
 

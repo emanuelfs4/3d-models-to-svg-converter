@@ -222,4 +222,22 @@ describe('SVG Vector Export Engine', () => {
     expect(a4.dims.physicalWidth).toBe(297);
     expect(a4.dims.physicalHeight).toBe(210);
   });
+
+  it('preserves exact hidden-line silhouettes and creases under non-uniform per-axis scaling', async () => {
+    const group = new THREE.Group();
+    const box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
+    group.add(box);
+    group.scale.set(2.4, 0.5, 1.3);
+
+    const cam = createIsometricCamera(false);
+    const res = await generateSvgFromView(group, cam, 800, 800, {
+      ...DEFAULT_EXPORT_OPTIONS,
+      mode: 'hidden-line',
+      optimizePaths: false,
+    });
+
+    // Stretched rectangular prism viewed isometrically still has 6 silhouettes + 3 visible front creases
+    expect(res.stats.silhouettePaths).toBe(6);
+    expect(res.stats.creasePaths).toBe(3);
+  });
 });

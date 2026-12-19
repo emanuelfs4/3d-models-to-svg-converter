@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Camera,
   Cuboid,
   Layers,
+  Loader2,
+  Maximize2,
   Move,
   Orbit,
   PenTool,
@@ -19,6 +21,7 @@ import {
   ModelTransform,
   SvgExportMode,
   SvgExportOptions,
+  SvgExportResult,
   SvgResolutionPreset,
   TransformGizmoMode,
   ViewportDisplayStyle,
@@ -34,10 +37,15 @@ interface ControlPanelProps {
   onCameraPreset: (preset: CameraPreset) => void;
   modelTransform: ModelTransform;
   onChangeTransform: (next: ModelTransform) => void;
+  proportionalScale: boolean;
+  onChangeProportionalScale: (proportional: boolean) => void;
   gizmoMode: TransformGizmoMode;
   onChangeGizmoMode: (mode: TransformGizmoMode) => void;
   displayStyle: ViewportDisplayStyle;
   onChangeDisplayStyle: (style: ViewportDisplayStyle) => void;
+  liveSvgResult: SvgExportResult | null;
+  isUpdatingLive: boolean;
+  onOpenPreviewModal: () => void;
 }
 
 const EXPORT_MODES: Array<{
@@ -78,143 +86,114 @@ const CAMERA_PRESETS: Array<{ id: CameraPreset; label: string }> = [
 ];
 
 /**
- * Live interactive inline SVG swatch showing exact stroke weights, colors,
- * silhouette multiplier, and dashed hidden-line appearance in real time.
+ * Live preview inside Line & Edge Styling showing the ACTUAL loaded 3D object's
+ * rendered vector SVG alongside the exact stroke weights & dashed style legend.
  */
-const LineStyleSwatch: React.FC<{ options: SvgExportOptions }> = ({ options }) => {
+const LineStyleObjectPreview: React.FC<{
+  options: SvgExportOptions;
+  liveSvgResult: SvgExportResult | null;
+  isUpdatingLive: boolean;
+  onOpenPreviewModal: () => void;
+}> = ({ options, liveSvgResult, isUpdatingLive, onOpenPreviewModal }) => {
   const usesHlr = options.mode === 'hidden-line' || options.mode === 'shaded-lines';
   const silWidth = Number(
     (options.strokeWidth * (usesHlr ? options.silhouetteMultiplier : 1)).toFixed(2)
   );
   const hiddenWidth = Math.max(0.4, Number((options.strokeWidth * 0.72).toFixed(2)));
   const showDashed = options.mode === 'hidden-line' && options.showHiddenLines;
-  const showShadedFill = options.mode === 'shaded-lines';
+
+  const svgDataUrl = useMemo(() => {
+    if (!liveSvgResult) return null;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(liveSvgResult.svg)}`;
+  }, [liveSvgResult]);
 
   return (
-    <div
-      className={`line-style-swatch ${
-        options.transparentBackground ? 'checkerboard' : ''
-      }`}
-      style={{
-        backgroundColor: options.transparentBackground
-          ? undefined
-          : options.backgroundColor,
-      }}
-      title="Live visual guide of current stroke width, silhouette weight, color, and hidden-line style"
-    >
-      <svg viewBox="0 0 260 76" width="100%" height="76">
-        {/* Mini isometric cube preview on the left */}
-        <g transform="translate(14, 6)">
-          {showShadedFill && (
-            <>
-              <polygon points="32,6 60,20 32,34 4,20" fill="#93c5fd" />
-              <polygon points="4,20 32,34 32,62 4,48" fill="#60a5fa" />
-              <polygon points="60,20 32,34 32,62 60,48" fill="#3b82f6" />
-            </>
-          )}
-          {/* Hidden back edges */}
-          {(showDashed || options.mode === 'wireframe') && (
-            <g
-              fill="none"
-              stroke={
-                options.mode === 'wireframe'
-                  ? options.strokeColor
-                  : options.hiddenLineColor
-              }
-              strokeWidth={
-                options.mode === 'wireframe' ? options.strokeWidth : hiddenWidth
-              }
-              strokeDasharray={
-                options.mode === 'wireframe' ? undefined : options.hiddenLineDash
-              }
+    <div className="style-preview-card">
+      <button
+        type="button"
+        className={`style-object-thumb ${
+          options.transparentBackground ? 'checkerboard' : ''
+        }`}
+        style={{
+          backgroundColor: options.transparentBackground
+            ? undefined
+            : options.backgroundColor,
+        }}
+        onClick={onOpenPreviewModal}
+        title="Live SVG preview of your current 3D object — click to open fullscreen"
+      >
+        {svgDataUrl ? (
+          <img
+            src={svgDataUrl}
+            alt="Live SVG preview of current 3D object"
+            className="style-object-thumb-img"
+          />
+        ) : (
+          <div className="style-thumb-loading">
+            <Loader2 size={15} className="spin" />
+            <span>Rendering…</span>
+          </div>
+        )}
+        {isUpdatingLive && svgDataUrl && (
+          <span className="thumb-updating-badge" aria-label="Updating preview">
+            <Loader2 size={11} className="spin" />
+          </span>
+        )}
+        <span className="thumb-expand-hint">
+          <Maximize2 size={11} />
+        </span>
+      </button>
+
+      {/* Compact live stroke weight legend */}
+      <div className="style-legend-strip">
+        <div className="legend-chip">
+          <svg width="24" height="10" viewBox="0 0 24 10">
+            <line
+              x1="1"
+              y1="5"
+              x2="23"
+              y2="5"
+              stroke={options.strokeColor}
+              strokeWidth={Math.min(4.5, silWidth)}
               strokeLinecap="round"
-            >
-              <line x1="32" y1="6" x2="32" y2="34" opacity={options.mode === 'wireframe' ? 0.6 : 1} />
-              <line x1="4" y1="48" x2="32" y2="34" opacity={options.mode === 'wireframe' ? 0.6 : 1} />
-              <line x1="60" y1="48" x2="32" y2="34" opacity={options.mode === 'wireframe' ? 0.6 : 1} />
-            </g>
-          )}
-          {/* Interior front creases */}
-          <g
-            fill="none"
-            stroke={options.strokeColor}
-            strokeWidth={options.strokeWidth}
-            strokeLinecap="round"
-          >
-            <line x1="4" y1="20" x2="32" y2="34" />
-            <line x1="60" y1="20" x2="32" y2="34" />
-            <line x1="32" y1="34" x2="32" y2="62" />
-          </g>
-          {/* Outer hexagon silhouette */}
-          <polygon
-            points="32,6 60,20 60,48 32,62 4,48 4,20"
-            fill="none"
-            stroke={options.strokeColor}
-            strokeWidth={silWidth}
-            strokeLinejoin="round"
-          />
-        </g>
+            />
+          </svg>
+          <span>{usesHlr ? `Out ${silWidth}px` : `Edge ${options.strokeWidth}px`}</span>
+        </div>
 
-        {/* Line weight legend on the right */}
-        <g transform="translate(94, 14)" fontFamily="JetBrains Mono, monospace" fontSize="9.5">
-          {/* Silhouette sample */}
-          <line
-            x1="0"
-            y1="8"
-            x2="58"
-            y2="8"
-            stroke={options.strokeColor}
-            strokeWidth={silWidth}
-            strokeLinecap="round"
-          />
-          <text
-            x="66"
-            y="11"
-            fill={options.transparentBackground ? '#cbd5e1' : '#475569'}
-          >
-            {usesHlr ? `Outline ${silWidth}px` : `Edges ${options.strokeWidth}px`}
-          </text>
+        <div className="legend-chip">
+          <svg width="24" height="10" viewBox="0 0 24 10">
+            <line
+              x1="1"
+              y1="5"
+              x2="23"
+              y2="5"
+              stroke={options.strokeColor}
+              strokeWidth={Math.min(4, options.strokeWidth)}
+              strokeLinecap="round"
+            />
+          </svg>
+          <span>Crease {options.strokeWidth.toFixed(1)}px</span>
+        </div>
 
-          {/* Crease sample */}
-          <line
-            x1="0"
-            y1="26"
-            x2="58"
-            y2="26"
-            stroke={options.strokeColor}
-            strokeWidth={options.strokeWidth}
-            strokeLinecap="round"
-          />
-          <text
-            x="66"
-            y="29"
-            fill={options.transparentBackground ? '#cbd5e1' : '#475569'}
-          >
-            Crease {options.strokeWidth.toFixed(2)}px
-          </text>
-
-          {/* Hidden dashed sample */}
-          <line
-            x1="0"
-            y1="44"
-            x2="58"
-            y2="44"
-            stroke={options.hiddenLineColor}
-            strokeWidth={hiddenWidth}
-            strokeDasharray={options.hiddenLineDash}
-            strokeLinecap="round"
-            opacity={showDashed ? 1 : 0.25}
-          />
-          <text
-            x="66"
-            y="47"
-            fill={options.transparentBackground ? '#94a3b8' : '#64748b'}
-            opacity={showDashed ? 1 : 0.45}
-          >
-            {showDashed ? `Hidden ${hiddenWidth}px` : 'Hidden off'}
-          </text>
-        </g>
-      </svg>
+        {showDashed && (
+          <div className="legend-chip">
+            <svg width="24" height="10" viewBox="0 0 24 10">
+              <line
+                x1="1"
+                y1="5"
+                x2="23"
+                y2="5"
+                stroke={options.hiddenLineColor}
+                strokeWidth={Math.min(3, hiddenWidth)}
+                strokeDasharray="4 3"
+                strokeLinecap="round"
+              />
+            </svg>
+            <span>Hidden</span>
+          </div>
+        )}
+      </div>
     </div>
   );
 };
@@ -228,10 +207,15 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   onCameraPreset,
   modelTransform,
   onChangeTransform,
+  proportionalScale,
+  onChangeProportionalScale,
   gizmoMode,
   onChangeGizmoMode,
   displayStyle,
   onChangeDisplayStyle,
+  liveSvgResult,
+  isUpdatingLive,
+  onOpenPreviewModal,
 }) => {
   const usesLines = options.mode !== 'flat-shaded';
   const usesHlr = options.mode === 'hidden-line' || options.mode === 'shaded-lines';
@@ -246,8 +230,44 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
     });
   };
 
+  const { scale } = modelTransform;
+  const isUniformScale =
+    Math.abs(scale.x - scale.y) < 0.005 && Math.abs(scale.y - scale.z) < 0.005;
+  const avgScale = Number(((scale.x + scale.y + scale.z) / 3).toFixed(2));
+
+  const handleProportionalScaleSlider = (nextAvg: number) => {
+    if (isUniformScale || avgScale < 1e-4) {
+      onChangeTransform({
+        ...modelTransform,
+        scale: { x: nextAvg, y: nextAvg, z: nextAvg },
+      });
+    } else {
+      const ratio = nextAvg / avgScale;
+      onChangeTransform({
+        ...modelTransform,
+        scale: {
+          x: Number(Math.max(0.1, Math.min(4, scale.x * ratio)).toFixed(2)),
+          y: Number(Math.max(0.1, Math.min(4, scale.y * ratio)).toFixed(2)),
+          z: Number(Math.max(0.1, Math.min(4, scale.z * ratio)).toFixed(2)),
+        },
+      });
+    }
+  };
+
+  const handleAxisScaleSlider = (axis: 'x' | 'y' | 'z', value: number) => {
+    onChangeTransform({
+      ...modelTransform,
+      scale: {
+        ...modelTransform.scale,
+        [axis]: value,
+      },
+    });
+  };
+
   const isTransformModified =
-    modelTransform.scale !== 1 ||
+    scale.x !== 1 ||
+    scale.y !== 1 ||
+    scale.z !== 1 ||
     modelTransform.position.x !== 0 ||
     modelTransform.position.y !== 0 ||
     modelTransform.position.z !== 0 ||
@@ -283,7 +303,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
           </p>
         </section>
 
-        {/* Section 2: Vector Line Settings + Live Visual Swatch */}
+        {/* Section 2: Vector Line Settings + Live Actual Object Preview */}
         {usesLines && (
           <section className="panel-section">
             <div className="section-header">
@@ -291,7 +311,12 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
               <h2>Line & Edge Styling</h2>
             </div>
 
-            <LineStyleSwatch options={options} />
+            <LineStyleObjectPreview
+              options={options}
+              liveSvgResult={liveSvgResult}
+              isUpdatingLive={isUpdatingLive}
+              onOpenPreviewModal={onOpenPreviewModal}
+            />
 
             {(usesHlr || options.wireframeCreasesOnly) && (
               <div className="control-row">
@@ -488,55 +513,130 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
             ))}
           </div>
 
+          {/* Resize controls: Proportional toggle + Unified or X/Y/Z per-axis sliders */}
+          <label className="toggle-row">
+            <span>Proportional Resize (Lock X/Y/Z)</span>
+            <input
+              type="checkbox"
+              checked={proportionalScale}
+              onChange={(e) => onChangeProportionalScale(e.target.checked)}
+            />
+          </label>
+
+          {proportionalScale ? (
+            <div className="control-row">
+              <div className="control-label">
+                <span>Model Scale (All Axes)</span>
+                <div className="scale-value-group">
+                  {!isUniformScale && (
+                    <button
+                      type="button"
+                      className="text-reset-btn"
+                      onClick={() =>
+                        onChangeTransform({
+                          ...modelTransform,
+                          scale: { x: avgScale, y: avgScale, z: avgScale },
+                        })
+                      }
+                      title="Make X, Y, and Z equal"
+                    >
+                      1:1
+                    </button>
+                  )}
+                  <span className="value-badge">
+                    {Math.round(avgScale * 100)}%
+                  </span>
+                </div>
+              </div>
+              <input
+                type="range"
+                min={0.25}
+                max={2.5}
+                step={0.05}
+                value={Math.max(0.25, Math.min(2.5, avgScale))}
+                onChange={(e) =>
+                  handleProportionalScaleSlider(Number(e.target.value))
+                }
+              />
+            </div>
+          ) : (
+            <div className="control-row">
+              <div className="control-label">
+                <span>Resize Per Side (X / Y / Z)</span>
+                {!isUniformScale && (
+                  <button
+                    type="button"
+                    className="text-reset-btn"
+                    onClick={() =>
+                      onChangeTransform({
+                        ...modelTransform,
+                        scale: { x: 1, y: 1, z: 1 },
+                      })
+                    }
+                    title="Reset scale to 100% on all axes"
+                  >
+                    Reset Scale
+                  </button>
+                )}
+              </div>
+              <div className="position-sliders">
+                {(['x', 'y', 'z'] as const).map((axis) => (
+                  <div key={axis} className="pos-slider-row">
+                    <span className={`axis-tag axis-${axis}`}>
+                      {axis.toUpperCase()}
+                    </span>
+                    <input
+                      type="range"
+                      min={0.1}
+                      max={3}
+                      step={0.05}
+                      value={scale[axis]}
+                      onChange={(e) =>
+                        handleAxisScaleSlider(axis, Number(e.target.value))
+                      }
+                    />
+                    <span className="pos-num">
+                      {Math.round(scale[axis] * 100)}%
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Position sliders */}
           <div className="control-row">
             <div className="control-label">
-              <span>Model Scale (Size)</span>
-              <span className="value-badge">
-                {Math.round(modelTransform.scale * 100)}%
-              </span>
+              <span>Position Offset</span>
             </div>
-            <input
-              type="range"
-              min={0.25}
-              max={2.5}
-              step={0.05}
-              value={modelTransform.scale}
-              onChange={(e) =>
-                onChangeTransform({
-                  ...modelTransform,
-                  scale: Number(e.target.value),
-                })
-              }
-            />
-          </div>
-
-          <div className="position-sliders">
-            {(['x', 'y', 'z'] as const).map((axis) => (
-              <div key={axis} className="pos-slider-row">
-                <span className={`axis-tag axis-${axis}`}>
-                  {axis.toUpperCase()}
-                </span>
-                <input
-                  type="range"
-                  min={-3}
-                  max={3}
-                  step={0.05}
-                  value={modelTransform.position[axis]}
-                  onChange={(e) =>
-                    onChangeTransform({
-                      ...modelTransform,
-                      position: {
-                        ...modelTransform.position,
-                        [axis]: Number(e.target.value),
-                      },
-                    })
-                  }
-                />
-                <span className="pos-num">
-                  {modelTransform.position[axis].toFixed(1)}
-                </span>
-              </div>
-            ))}
+            <div className="position-sliders">
+              {(['x', 'y', 'z'] as const).map((axis) => (
+                <div key={axis} className="pos-slider-row">
+                  <span className={`axis-tag axis-${axis}`}>
+                    {axis.toUpperCase()}
+                  </span>
+                  <input
+                    type="range"
+                    min={-3}
+                    max={3}
+                    step={0.05}
+                    value={modelTransform.position[axis]}
+                    onChange={(e) =>
+                      onChangeTransform({
+                        ...modelTransform,
+                        position: {
+                          ...modelTransform.position,
+                          [axis]: Number(e.target.value),
+                        },
+                      })
+                    }
+                  />
+                  <span className="pos-num">
+                    {modelTransform.position[axis].toFixed(1)}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
 
           <div className="control-row">

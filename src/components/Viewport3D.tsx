@@ -56,6 +56,7 @@ interface Viewport3DProps {
   modelObject: THREE.Group | null;
   modelTransform: ModelTransform;
   onChangeModelTransform: (next: ModelTransform) => void;
+  proportionalScale: boolean;
   gizmoMode: TransformGizmoMode;
   onChangeGizmoMode: (mode: TransformGizmoMode) => void;
   projection: CameraProjection;
@@ -112,6 +113,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
       modelObject,
       modelTransform,
       onChangeModelTransform,
+      proportionalScale,
       gizmoMode,
       onChangeGizmoMode,
       projection,
@@ -163,6 +165,9 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
     // Latest prop refs for callbacks inside Three.js event listeners
     const onTransformChangeRef = useRef(onChangeModelTransform);
     onTransformChangeRef.current = onChangeModelTransform;
+    const proportionalScaleRef = useRef(proportionalScale);
+    proportionalScaleRef.current = proportionalScale;
+    const dragStartScaleRef = useRef(new THREE.Vector3(1, 1, 1));
     const onViewChangedRef = useRef(onViewChanged);
     onViewChangedRef.current = onViewChanged;
     const onFootprintRef = useRef(onFootprintChange);
@@ -602,7 +607,9 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
         const dragging = Boolean(event.value);
         isGizmoDraggingRef.current = dragging;
         controls.enabled = !dragging;
-        if (!dragging) {
+        if (dragging) {
+          dragStartScaleRef.current.copy(pivot.scale);
+        } else {
           updateFootprintNow();
           onViewChangedRef.current();
         }
@@ -610,14 +617,33 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
 
       transformControls.addEventListener('objectChange', () => {
         if (!isGizmoDraggingRef.current) return;
-        // Keep uniform scale during interactive scaling so models stay proportional
         if (transformControls.getMode() === 'scale') {
-          const sx = pivot.scale.x;
-          const sy = pivot.scale.y;
-          const sz = pivot.scale.z;
-          // Pick whichever axis moved furthest from the median/previous value
-          const avg = Math.max(0.15, Math.min(4, (sx + sy + sz) / 3));
-          pivot.scale.setScalar(avg);
+          if (proportionalScaleRef.current) {
+            const start = dragStartScaleRef.current;
+            const axis = transformControls.axis;
+            let ratio = 1;
+            if (axis === 'X') ratio = pivot.scale.x / Math.max(start.x, 1e-4);
+            else if (axis === 'Y') ratio = pivot.scale.y / Math.max(start.y, 1e-4);
+            else if (axis === 'Z') ratio = pivot.scale.z / Math.max(start.z, 1e-4);
+            else {
+              const rx = pivot.scale.x / Math.max(start.x, 1e-4);
+              const ry = pivot.scale.y / Math.max(start.y, 1e-4);
+              const rz = pivot.scale.z / Math.max(start.z, 1e-4);
+              ratio = (rx + ry + rz) / 3;
+            }
+            const clampedRatio = Math.max(0.05, Math.min(10, ratio));
+            pivot.scale.set(
+              THREE.MathUtils.clamp(start.x * clampedRatio, 0.1, 4),
+              THREE.MathUtils.clamp(start.y * clampedRatio, 0.1, 4),
+              THREE.MathUtils.clamp(start.z * clampedRatio, 0.1, 4)
+            );
+          } else {
+            pivot.scale.set(
+              THREE.MathUtils.clamp(pivot.scale.x, 0.1, 4),
+              THREE.MathUtils.clamp(pivot.scale.y, 0.1, 4),
+              THREE.MathUtils.clamp(pivot.scale.z, 0.1, 4)
+            );
+          }
         }
 
         const normDeg = (rad: number) => {
@@ -636,7 +662,11 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
             y: normDeg(pivot.rotation.y),
             z: normDeg(pivot.rotation.z),
           },
-          scale: Number(pivot.scale.x.toFixed(2)),
+          scale: {
+            x: Number(pivot.scale.x.toFixed(2)),
+            y: Number(pivot.scale.y.toFixed(2)),
+            z: Number(pivot.scale.z.toFixed(2)),
+          },
         });
 
         const now = performance.now();
@@ -759,7 +789,11 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
           THREE.MathUtils.degToRad(modelTransform.rotation.y),
           THREE.MathUtils.degToRad(modelTransform.rotation.z)
         );
-        pivot.scale.setScalar(modelTransform.scale);
+        pivot.scale.set(
+          modelTransform.scale.x,
+          modelTransform.scale.y,
+          modelTransform.scale.z
+        );
 
         applyDisplayStyle(modelObject, displayStyle);
         frameObjectInView('isometric');
@@ -782,7 +816,11 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
         THREE.MathUtils.degToRad(modelTransform.rotation.y),
         THREE.MathUtils.degToRad(modelTransform.rotation.z)
       );
-      pivot.scale.setScalar(modelTransform.scale);
+      pivot.scale.set(
+        modelTransform.scale.x,
+        modelTransform.scale.y,
+        modelTransform.scale.z
+      );
       pivot.updateMatrixWorld(true);
       updateFootprintNow();
     }, [modelTransform, updateFootprintNow]);

@@ -5,8 +5,11 @@ import {
   Download,
   Eye,
   FolderOpen,
+  History,
   Loader2,
+  Redo2,
   Sparkles,
+  Undo2,
 } from 'lucide-react';
 import {
   ExportProgress,
@@ -20,6 +23,15 @@ interface TopBarProps {
   exportProgress: ExportProgress | null;
   showLiveSplit: boolean;
   onToggleLiveSplit: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  undoLabel: string | null;
+  redoLabel: string | null;
+  historyCount: number;
+  historyOpen: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  onToggleHistory: () => void;
   onImportFiles: (files: FileList) => void;
   onPreviewSvg: () => void;
   onExportSvg: () => void;
@@ -31,6 +43,15 @@ export const TopBar: React.FC<TopBarProps> = ({
   exportProgress,
   showLiveSplit,
   onToggleLiveSplit,
+  canUndo,
+  canRedo,
+  undoLabel,
+  redoLabel,
+  historyCount,
+  historyOpen,
+  onUndo,
+  onRedo,
+  onToggleHistory,
   onImportFiles,
   onPreviewSvg,
   onExportSvg,
@@ -69,6 +90,42 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <div className="topbar-actions">
+        {/* Undo / Redo / History group */}
+        <div className="history-toolbar-group" role="group" aria-label="History">
+          <button
+            type="button"
+            className="toolbar-icon-btn"
+            onClick={onUndo}
+            disabled={!canUndo}
+            title={undoLabel ? `Undo: ${undoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}
+            aria-label="Undo"
+          >
+            <Undo2 size={15} />
+          </button>
+          <button
+            type="button"
+            className="toolbar-icon-btn"
+            onClick={onRedo}
+            disabled={!canRedo}
+            title={redoLabel ? `Redo: ${redoLabel} (Ctrl+Y)` : 'Redo (Ctrl+Y)'}
+            aria-label="Redo"
+          >
+            <Redo2 size={15} />
+          </button>
+          <button
+            type="button"
+            className={`toolbar-icon-btn history-trigger-btn ${
+              historyOpen ? 'active' : ''
+            }`}
+            onClick={onToggleHistory}
+            title="View & jump through Change History"
+            aria-label="Change History"
+          >
+            <History size={15} />
+            <span className="history-btn-count">{historyCount}</span>
+          </button>
+        </div>
+
         <input
           ref={fileInputRef}
           type="file"

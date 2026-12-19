@@ -50,6 +50,37 @@ export interface ModelFootprint {
   modelSpanH: number;
 }
 
+export interface CameraState {
+  position: [number, number, number];
+  target: [number, number, number];
+  zoom: number;
+}
+
+export type HistoryCategory =
+  | 'model'
+  | 'style'
+  | 'transform'
+  | 'camera'
+  | 'canvas';
+
+export interface EditorSnapshot {
+  exportOptions: SvgExportOptions;
+  modelTransform: ModelTransform;
+  proportionalScale: boolean;
+  projection: CameraProjection;
+  displayStyle: ViewportDisplayStyle;
+  cameraState: CameraState | null;
+}
+
+export interface HistoryEntry {
+  id: number;
+  label: string;
+  category: HistoryCategory;
+  timestamp: number;
+  snapshot: EditorSnapshot;
+  coalesceKey?: string;
+}
+
 export interface SvgExportOptions {
   mode: SvgExportMode;
   creaseAngle: number;

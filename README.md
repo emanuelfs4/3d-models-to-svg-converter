@@ -54,6 +54,8 @@ The goal was a fast, zero-install web tool accessible from anywhere where you ca
 | **`W` / `G`** | Move model gizmo |
 | **`E` / `R`** | Rotate model gizmo |
 | **`S`** | Resize / Scale model gizmo |
+| **`Ctrl+Z` / `Cmd+Z`** | Undo last change |
+| **`Ctrl+Y` / `Cmd+Shift+Z`** | Redo change |
 
 ---
 

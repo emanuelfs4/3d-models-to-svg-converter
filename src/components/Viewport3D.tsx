@@ -25,6 +25,7 @@ import {
 import {
   CameraPreset,
   CameraProjection,
+  CameraState,
   ExportProgress,
   ModelFootprint,
   ModelTransform,
@@ -50,6 +51,8 @@ export interface Viewport3DHandle {
   setCameraDirection: (dir: [number, number, number]) => void;
   fitView: () => void;
   getViewportSize: () => { width: number; height: number };
+  getCameraState: () => CameraState | null;
+  setCameraState: (state: CameraState) => void;
 }
 
 interface Viewport3DProps {
@@ -72,6 +75,8 @@ interface Viewport3DProps {
   onFootprintChange: (fp: ModelFootprint | null) => void;
   onViewportSizeChange: (w: number, h: number) => void;
   onViewChanged: () => void;
+  onCameraAction?: (label: string, cameraState: CameraState, coalesceKey?: string) => void;
+  onInitialCameraReady?: (cameraState: CameraState) => void;
   onFilesDropped: (files: FileList) => void;
   onProjectionChange: (proj: CameraProjection) => void;
 }
@@ -105,6 +110,7 @@ interface CameraAnimation {
   target: THREE.Vector3;
   startTime: number;
   durationMs: number;
+  label?: string;
 }
 
 export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
@@ -129,6 +135,8 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
       onFootprintChange,
       onViewportSizeChange,
       onViewChanged,
+      onCameraAction,
+      onInitialCameraReady,
       onFilesDropped,
       onProjectionChange,
     },
@@ -170,6 +178,10 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
     const dragStartScaleRef = useRef(new THREE.Vector3(1, 1, 1));
     const onViewChangedRef = useRef(onViewChanged);
     onViewChangedRef.current = onViewChanged;
+    const onCameraActionRef = useRef(onCameraAction);
+    onCameraActionRef.current = onCameraAction;
+    const onInitialCameraReadyRef = useRef(onInitialCameraReady);
+    onInitialCameraReadyRef.current = onInitialCameraReady;
     const onFootprintRef = useRef(onFootprintChange);
     onFootprintRef.current = onFootprintChange;
     const onSizeChangeRef = useRef(onViewportSizeChange);
@@ -273,8 +285,27 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
       []
     );
 
+    const readCameraState = useCallback((): CameraState | null => {
+      const activeCam = activeCamRef.current;
+      const controls = controlsRef.current;
+      if (!activeCam || !controls) return null;
+      return {
+        position: [
+          Number(activeCam.position.x.toFixed(4)),
+          Number(activeCam.position.y.toFixed(4)),
+          Number(activeCam.position.z.toFixed(4)),
+        ],
+        target: [
+          Number(controls.target.x.toFixed(4)),
+          Number(controls.target.y.toFixed(4)),
+          Number(controls.target.z.toFixed(4)),
+        ],
+        zoom: Number(activeCam.zoom.toFixed(4)),
+      };
+    }, []);
+
     const frameObjectInView = useCallback(
-      (preset: CameraPreset = 'isometric') => {
+      (preset: CameraPreset = 'isometric', recordHistory = false) => {
         const pivot = pivotRef.current;
         const persp = perspCamRef.current;
         const ortho = orthoCamRef.current;
@@ -325,8 +356,17 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
         controls.update();
         updateFootprintNow();
         onViewChangedRef.current();
+
+        const camState = readCameraState();
+        if (camState) {
+          if (recordHistory) {
+            onCameraActionRef.current?.('Reset camera view', camState);
+          } else {
+            onInitialCameraReadyRef.current?.(camState);
+          }
+        }
       },
-      [updateFootprintNow]
+      [updateFootprintNow, readCameraState]
     );
 
     /**
@@ -334,7 +374,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
      * (used by ViewCube faces, edges, and corners).
      */
     const animateCameraToDirection = useCallback(
-      (dirTuple: [number, number, number]) => {
+      (dirTuple: [number, number, number], customLabel?: string) => {
         const activeCam = activeCamRef.current;
         const controls = controlsRef.current;
         if (!activeCam || !controls) return;
@@ -358,6 +398,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
           target,
           startTime: performance.now(),
           durationMs: 240,
+          label: customLabel ?? 'Camera snap view',
         };
       },
       []
@@ -404,8 +445,12 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
         controls.update();
         updateFootprintNow();
         onViewChangedRef.current();
+        const camState = readCameraState();
+        if (camState) {
+          onCameraActionRef.current?.('ViewCube orbit', camState, 'cam:viewcube');
+        }
       },
-      [updateFootprintNow]
+      [updateFootprintNow, readCameraState]
     );
 
     // Rebuild real-time GPU crease edge overlay on the 3D model whenever creaseAngle / strokeColor / visibility changes
@@ -616,6 +661,10 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
       controls.addEventListener('end', () => {
         updateFootprintNow();
         onViewChangedRef.current();
+        const camState = readCameraState();
+        if (camState) {
+          onCameraActionRef.current?.('Camera orbit / pan', camState, 'cam:orbit');
+        }
       });
 
       transformControls.addEventListener('dragging-changed', (event) => {
@@ -738,9 +787,14 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
           controls.target.copy(anim.target);
 
           if (rawT >= 1) {
+            const finishedLabel = anim.label ?? 'Camera view';
             camAnimRef.current = null;
             updateFootprintNow();
             onViewChangedRef.current();
+            const camState = readCameraState();
+            if (camState) {
+              onCameraActionRef.current?.(finishedLabel, camState);
+            }
           }
         }
 
@@ -968,13 +1022,14 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
         }
       },
       setCameraPreset(preset: CameraPreset) {
-        animateCameraToDirection(PRESET_DIRS[preset]);
+        const pretty = preset.charAt(0).toUpperCase() + preset.slice(1);
+        animateCameraToDirection(PRESET_DIRS[preset], `View → ${pretty}`);
       },
       setCameraDirection(dir: [number, number, number]) {
-        animateCameraToDirection(dir);
+        animateCameraToDirection(dir, 'ViewCube snap');
       },
       fitView() {
-        frameObjectInView('isometric');
+        frameObjectInView('isometric', true);
       },
       getViewportSize() {
         const c = containerRef.current;
@@ -982,6 +1037,36 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
           width: Math.max(c?.clientWidth ?? 800, 1),
           height: Math.max(c?.clientHeight ?? 600, 1),
         };
+      },
+      getCameraState() {
+        return readCameraState();
+      },
+      setCameraState(state: CameraState) {
+        const persp = perspCamRef.current;
+        const ortho = orthoCamRef.current;
+        const activeCam = activeCamRef.current;
+        const controls = controlsRef.current;
+        if (!persp || !ortho || !activeCam || !controls) return;
+
+        camAnimRef.current = null;
+        const [px, py, pz] = state.position;
+        const [tx, ty, tz] = state.target;
+        controls.target.set(tx, ty, tz);
+
+        persp.position.set(px, py, pz);
+        persp.lookAt(tx, ty, tz);
+        persp.zoom = state.zoom;
+        persp.updateProjectionMatrix();
+
+        ortho.position.set(px, py, pz);
+        ortho.lookAt(tx, ty, tz);
+        ortho.zoom = state.zoom;
+        ortho.updateProjectionMatrix();
+
+        controls.object = activeCam;
+        controls.update();
+        updateFootprintNow();
+        onViewChangedRef.current();
       },
     }));
 
@@ -1005,6 +1090,14 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
       controls.update();
       updateFootprintNow();
       onViewChangedRef.current();
+      const camState = readCameraState();
+      if (camState) {
+        onCameraActionRef.current?.(
+          factor > 1 ? 'Zoom in' : 'Zoom out',
+          camState,
+          'cam:zoom'
+        );
+      }
     };
 
     const handleDragOver = (e: React.DragEvent) => {
@@ -1050,9 +1143,21 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
         {/* Interactive 3D ViewCube Gizmo (top-right) */}
         <ViewCube
           cameraQuaternionRef={cameraQuaternionRef}
-          onSelectDirection={animateCameraToDirection}
+          onSelectDirection={(dir) => {
+            const parts: string[] = [];
+            if (dir[1] === 1) parts.push('Top');
+            if (dir[1] === -1) parts.push('Bottom');
+            if (dir[2] === 1) parts.push('Front');
+            if (dir[2] === -1) parts.push('Back');
+            if (dir[0] === 1) parts.push('Right');
+            if (dir[0] === -1) parts.push('Left');
+            animateCameraToDirection(
+              dir,
+              parts.length > 0 ? `View → ${parts.join(' · ')}` : 'ViewCube snap'
+            );
+          }}
           onOrbitDrag={handleViewCubeOrbitDrag}
-          onResetHome={() => frameObjectInView('isometric')}
+          onResetHome={() => frameObjectInView('isometric', true)}
         />
 
         {/* Floating viewport toolbar (top-left) */}
@@ -1140,7 +1245,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
             </button>
             <button
               type="button"
-              onClick={() => frameObjectInView('isometric')}
+              onClick={() => frameObjectInView('isometric', true)}
               title="Fit & Center Model"
               aria-label="Fit View"
             >

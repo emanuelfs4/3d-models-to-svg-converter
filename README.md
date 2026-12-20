@@ -109,7 +109,15 @@ src/
 
 ### Option 1: Run with Docker (No Node.js Required)
 
-You only need [Docker](https://docs.docker.com/get-docker/) installed on your machine:
+You only need [Docker](https://docs.docker.com/get-docker/) installed on your machine.
+
+**Run the latest published image directly (no clone needed):**
+
+```bash
+docker run -d -p 8080:80 --name 3d-to-svg-studio ghcr.io/emanuelfs4/3d-models-to-svg-converter:latest
+```
+
+**Or run from this repository with Docker Compose:**
 
 ```bash
 git clone https://github.com/emanuelfs4/3d-models-to-svg-converter.git
@@ -119,15 +127,10 @@ docker compose up -d --build
 
 Then open **http://localhost:8080** in your browser.
 
+- To pull the latest pre-built image: `docker compose pull && docker compose up -d`
+- To run with **live hot-reload** as you edit local code (no local Node.js needed): `docker compose --profile dev up` (opens on **http://localhost:5173**)
 - To use a different port: `PORT=3000 docker compose up -d --build`
 - To stop the container: `docker compose down`
-
-Or without Docker Compose:
-
-```bash
-docker build -t 3d-to-svg-studio .
-docker run -d -p 8080:80 --name 3d-to-svg-studio 3d-to-svg-studio
-```
 
 ### Option 2: Run Locally with Node.js
 
@@ -154,6 +157,10 @@ Open `http://localhost:5173` in your browser.
 
 ---
 
-## Deployment
+## Automated Deployment & Sync
 
-This repository includes a GitHub Actions workflow ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)) that automatically runs the test suite, builds the production bundle, and deploys to **GitHub Pages** on every push to `main`.
+Every push to `main` automatically runs tests and replicates changes across all hosted and containerized options from the single `src/` codebase:
+
+- **GitHub Pages** ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)) — Rebuilds and deploys the live web app at https://emanuelfs4.github.io/3d-models-to-svg-converter/.
+- **Docker Image (GHCR)** ([`.github/workflows/docker.yml`](.github/workflows/docker.yml)) — Rebuilds and publishes `ghcr.io/emanuelfs4/3d-models-to-svg-converter:latest` (plus commit SHA tags).
+- **Local Docker & Node.js** — Both `docker compose up -d --build`, `docker compose --profile dev up`, and `npm run dev` build directly from the same `src/` source files.

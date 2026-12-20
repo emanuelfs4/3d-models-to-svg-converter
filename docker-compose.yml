@@ -1,0 +1,9 @@
+services:
+  3d-to-svg-studio:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: 3d-to-svg-studio
+    ports:
+      - "${PORT:-8080}:80"
+    restart: unless-stopped

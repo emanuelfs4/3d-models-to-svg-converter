@@ -107,6 +107,30 @@ src/
 
 ## Getting Started
 
+### Option 1: Run with Docker (No Node.js Required)
+
+You only need [Docker](https://docs.docker.com/get-docker/) installed on your machine:
+
+```bash
+git clone https://github.com/emanuelfs4/3d-models-to-svg-converter.git
+cd 3d-models-to-svg-converter
+docker compose up -d --build
+```
+
+Then open **http://localhost:8080** in your browser.
+
+- To use a different port: `PORT=3000 docker compose up -d --build`
+- To stop the container: `docker compose down`
+
+Or without Docker Compose:
+
+```bash
+docker build -t 3d-to-svg-studio .
+docker run -d -p 8080:80 --name 3d-to-svg-studio 3d-to-svg-studio
+```
+
+### Option 2: Run Locally with Node.js
+
 Prerequisites: **Node.js 20+** and **npm**.
 
 ```bash
